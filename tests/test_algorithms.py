@@ -3,6 +3,7 @@
 Tests for _algorithms module.
 """
 import unittest
+import warnings
 from collections import Counter
 from itertools import product
 
@@ -11,10 +12,22 @@ import numpy as np
 from supervenn._algorithms import (
     _get_ordered_chunks_and_composition_array,
     find_best_columns_permutation_bruteforce,
+    find_best_columns_permutation_ils,
     get_chunks_and_composition_array,
+    get_permutations,
     get_total_gaps_in_rows,
     run_greedy_algorithm_on_composition_array,
     run_randomized_greedy_algorithm,
+)
+from supervenn._local_search import (
+    apply_relocate,
+    apply_swap,
+    best_relocate,
+    best_swap,
+    best_two_opt,
+    cooccurrence_matrix,
+    path_score,
+    vnd,
 )
 
 
@@ -396,6 +409,183 @@ class TestGetOrderedChunksAndCompositionArray(unittest.TestCase):
                 representations_set.add(str(composition_matrix))
             self.assertGreater(len(representations_set), 1)
             done = True
+
+
+class TestLocalSearchMoves(unittest.TestCase):
+
+    def _random_edge_matrix(self, rng, n):
+        matrix = rng.integers(0, 10, size=(n, n))
+        return (matrix + matrix.T) // 2
+
+    def test_two_opt_delta_is_exact_and_best(self):
+        rng = np.random.default_rng(101)
+        for _ in range(30):
+            n = int(rng.integers(1, 9))
+            edge_matrix = self._random_edge_matrix(rng, n)
+            permutation = rng.permutation(n)
+            score = path_score(edge_matrix, permutation)
+            delta, i, j = best_two_opt(edge_matrix, permutation)
+            best_reversal = 0
+            for left in range(n):
+                for right in range(left + 1, n):
+                    candidate = permutation.copy()
+                    candidate[left:right + 1] = candidate[left:right + 1][::-1]
+                    best_reversal = max(best_reversal, path_score(edge_matrix, candidate) - score)
+            self.assertEqual(delta, best_reversal)
+            if i >= 0:
+                candidate = permutation.copy()
+                candidate[i:j + 1] = candidate[i:j + 1][::-1]
+                self.assertEqual(path_score(edge_matrix, candidate) - score, delta)
+
+    def test_relocate_delta_is_exact_and_best(self):
+        rng = np.random.default_rng(102)
+        for _ in range(30):
+            n = int(rng.integers(1, 9))
+            edge_matrix = self._random_edge_matrix(rng, n)
+            permutation = rng.permutation(n)
+            score = path_score(edge_matrix, permutation)
+            delta, i, k = best_relocate(edge_matrix, permutation)
+            best_move = 0
+            for old_position in range(n):
+                for new_position in range(n):
+                    if old_position == new_position:
+                        continue
+                    candidate = apply_relocate(permutation, old_position, new_position)
+                    best_move = max(best_move, path_score(edge_matrix, candidate) - score)
+            self.assertEqual(delta, best_move)
+            if i >= 0:
+                candidate = apply_relocate(permutation, i, k)
+                self.assertEqual(path_score(edge_matrix, candidate) - score, delta)
+
+    def test_swap_delta_is_exact_and_best(self):
+        rng = np.random.default_rng(103)
+        for _ in range(30):
+            n = int(rng.integers(1, 9))
+            edge_matrix = self._random_edge_matrix(rng, n)
+            permutation = rng.permutation(n)
+            score = path_score(edge_matrix, permutation)
+            delta, i, j = best_swap(edge_matrix, permutation)
+            best_swap_delta = 0
+            for left in range(n):
+                for right in range(left + 2, n):
+                    candidate = apply_swap(permutation, left, right)
+                    best_swap_delta = max(best_swap_delta, path_score(edge_matrix, candidate) - score)
+            self.assertEqual(delta, best_swap_delta)
+            if i >= 0:
+                candidate = apply_swap(permutation, i, j)
+                self.assertEqual(path_score(edge_matrix, candidate) - score, delta)
+
+    def test_vnd_returns_local_optimum_and_does_not_worsen(self):
+        rng = np.random.default_rng(104)
+        for _ in range(30):
+            n = int(rng.integers(1, 12))
+            edge_matrix = self._random_edge_matrix(rng, n)
+            permutation = rng.permutation(n)
+            improved = vnd(edge_matrix, permutation)
+            self.assertTrue(is_permutation(improved))
+            self.assertGreaterEqual(path_score(edge_matrix, improved), path_score(edge_matrix, permutation))
+            self.assertEqual(best_two_opt(edge_matrix, improved)[0], 0)
+            self.assertEqual(best_relocate(edge_matrix, improved)[0], 0)
+            self.assertEqual(best_swap(edge_matrix, improved)[0], 0)
+
+
+class TestIteratedLocalSearch(unittest.TestCase):
+
+    def test_matches_bruteforce_optimum_on_small_matrices(self):
+        rng = np.random.default_rng(20261224)
+        for ncols in (5, 6, 7):
+            for weighted in (False, True):
+                with self.subTest(ncols=ncols, weighted=weighted):
+                    arr = (rng.uniform(size=(int(rng.integers(2, 10)), ncols)) < 0.5).astype(int)
+                    row_weights = rng.integers(1, 10, size=arr.shape[0]) if weighted else None
+                    permutation = find_best_columns_permutation_ils(arr, row_weights=row_weights)
+                    best_permutation = find_best_columns_permutation_bruteforce(arr, row_weights=row_weights)
+                    gaps = get_total_gaps_in_rows(arr[:, permutation], row_weights=row_weights)
+                    best_gaps = get_total_gaps_in_rows(arr[:, best_permutation], row_weights=row_weights)
+                    self.assertEqual(gaps, best_gaps)
+
+    def test_is_deterministic_and_at_least_as_good_as_greedy_start(self):
+        rng = np.random.default_rng(105)
+        arr = (rng.uniform(size=(30, 24)) < 0.3).astype(int)
+        for row_weights in (None, rng.integers(1, 30, size=arr.shape[0])):
+            with self.subTest(weighted=row_weights is not None):
+                first = find_best_columns_permutation_ils(arr, row_weights=row_weights)
+                second = find_best_columns_permutation_ils(arr, row_weights=row_weights)
+                self.assertEqual(first, second)
+                greedy = run_greedy_algorithm_on_composition_array(arr, row_weights=row_weights)
+                self.assertLessEqual(
+                    get_total_gaps_in_rows(arr[:, first], row_weights=row_weights),
+                    get_total_gaps_in_rows(arr[:, greedy], row_weights=row_weights),
+                )
+                edge_matrix = cooccurrence_matrix(arr, row_weights)
+                self.assertEqual(best_two_opt(edge_matrix, np.array(first))[0], 0)
+                self.assertEqual(best_relocate(edge_matrix, np.array(first))[0], 0)
+                self.assertEqual(best_swap(edge_matrix, np.array(first))[0], 0)
+
+    def test_does_not_change_global_random_state(self):
+        rng = np.random.default_rng(123)
+        arr = (rng.uniform(size=(20, 20)) < 0.5).astype(int)
+        original_state = np.random.get_state()
+        try:
+            np.random.seed(123)
+            expected = np.random.random(5)
+            np.random.seed(123)
+            find_best_columns_permutation_ils(arr)
+            actual = np.random.random(5)
+        finally:
+            np.random.set_state(original_state)
+        self.assertTrue(np.array_equal(actual, expected))
+
+
+class TestMinimizeGapsUsesIteratedLocalSearch(unittest.TestCase):
+
+    def test_get_permutations_uses_iterated_local_search(self):
+        rng = np.random.default_rng(106)
+        arr = (rng.uniform(size=(8, 12)) < 0.4).astype(int)
+        chunks = [set(range(length + 1)) for length in range(arr.shape[1])]
+        permutations = get_permutations(
+            chunks, arr, chunks_ordering="minimize gaps", reverse_chunks_order=False
+        )
+        self.assertEqual(
+            list(permutations["chunks_ordering"]),
+            find_best_columns_permutation_ils(arr),
+        )
+
+        chunk_sizes = np.array([len(chunk) for chunk in chunks])
+        expected_sets = find_best_columns_permutation_ils(arr.T, row_weights=chunk_sizes)
+        permutations = get_permutations(
+            chunks,
+            arr,
+            chunks_ordering="size",
+            sets_ordering="minimize gaps",
+            reverse_sets_order=False,
+        )
+        self.assertEqual(list(permutations["sets_ordering"]), expected_sets)
+
+    def test_deprecated_ordering_arguments_warn_and_are_ignored(self):
+        rng = np.random.default_rng(107)
+        arr = (rng.uniform(size=(8, 12)) < 0.4).astype(int)
+        chunks = [set(range(length + 1)) for length in range(arr.shape[1])]
+        kwargs = dict(chunks_ordering="minimize gaps", reverse_chunks_order=False)
+        expected = list(get_permutations(chunks, arr, **kwargs)["chunks_ordering"])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            actual = list(
+                get_permutations(chunks, arr, seeds=10, noise_prob=0.5, **kwargs)["chunks_ordering"]
+            )
+        self.assertEqual(actual, expected)
+        self.assertTrue(any(issubclass(warning.category, DeprecationWarning) for warning in caught))
+
+    def test_bruteforce_is_still_used_at_or_below_max_bruteforce_size(self):
+        rng = np.random.default_rng(108)
+        arr = (rng.uniform(size=(6, 7)) < 0.5).astype(int)
+        chunks = [set(range(length + 1)) for length in range(arr.shape[1])]
+        permutation = get_permutations(
+            chunks, arr, chunks_ordering="minimize gaps", reverse_chunks_order=False
+        )["chunks_ordering"]
+        self.assertEqual(
+            list(permutation), find_best_columns_permutation_bruteforce(arr)
+        )
 
 
 if __name__ == '__main__':
