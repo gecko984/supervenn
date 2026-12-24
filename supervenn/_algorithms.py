@@ -120,12 +120,26 @@
     produced from the unperturbed similarities matrix). The permutation that yields the smallest value
     of count_runs_of_ones_in_rows(arr[:, permutation]) is returned.
 """
-from collections import defaultdict
-import datetime
-from itertools import permutations
 import warnings
+from collections import defaultdict
+from collections.abc import Hashable, Sequence
+from itertools import permutations
+from typing import Any, Literal, TypeAlias, TypedDict, TypeVar, cast
 
 import numpy as np
+from numpy.typing import NDArray
+
+Element = TypeVar("Element", bound=Hashable)
+ChunksOrdering: TypeAlias = Literal["size", "occurrence", "random", "minimize gaps", "occurence"]
+SetsOrdering: TypeAlias = Literal["size", "chunk count", "random", "minimize gaps"] | None
+Permutation: TypeAlias = list[int] | NDArray[np.integer[Any]]
+GapCount: TypeAlias = np.integer[Any] | np.floating[Any]
+
+
+class Permutations(TypedDict):
+    chunks_ordering: Permutation
+    sets_ordering: Permutation
+
 
 HUGE_NUMBER = 1e10 # can fail for weighted! FIXME
 DEFAULT_MAX_BRUTEFORCE_SIZE = 8
@@ -133,9 +147,10 @@ BRUTEFORCE_SIZE_HARD_LIMIT = 12
 DEFAULT_SEEDS = 10000
 DEFAULT_NOISE_PROB = 0.0075
 DEFAULT_MAX_NOISE = 1.1
+LOCAL_SEARCH_MAX_COLUMNS = 20
 
 
-def get_total_gaps_in_rows(arr, row_weights=None):
+def get_total_gaps_in_rows(arr: NDArray[Any], row_weights: NDArray[Any] | None = None) -> GapCount:
     """
     In a numpy.array arr, count how many gaps of zeros are there between contigous runs of non-zero values in each row.
     The counts in each row are multiplied by weights given by row_weights array and summed. By default, all row weights
@@ -156,10 +171,10 @@ def get_total_gaps_in_rows(arr, row_weights=None):
     rowwise_runs_counts = (arr & (~shifted_arr)).sum(1)
     rowwise_gaps_counts = np.maximum(rowwise_runs_counts - 1, 0)
 
-    return rowwise_gaps_counts.dot(row_weights)
+    return cast(GapCount, rowwise_gaps_counts.dot(row_weights))
 
 
-def break_into_chunks(sets):
+def break_into_chunks(sets: Sequence[set[Element]]) -> dict[frozenset[int], set[Element]]:
     """
     Let us have a collection {S_1, ..., S_n} of finite sets and U be the union of all these sets.
     For a given subset C = {i_1, ..., i_k} of indices {1, ..., n}, define the 'chunk', corresponding to C, as the set
@@ -178,7 +193,7 @@ def break_into_chunks(sets):
     if not sets:
         raise ValueError('Sets list is empty.')
 
-    all_items = set.union(*sets)
+    all_items: set[Element] = set().union(*sets)
 
     if not all_items:
         raise ValueError('All sets are empty')
@@ -187,14 +202,16 @@ def break_into_chunks(sets):
     # E.g. chunk with signature {1, 2, 5} is exactly the set of items such that they belong to sets 1, 2, 5, and
     # don't belong to any of the other sets.
     # Build a dict with signatures as keys (as frozensets), and lists of items as values,
-    chunks_dict = defaultdict(set)
+    chunks_dict: defaultdict[frozenset[int], set[Element]] = defaultdict(set)
     for item in all_items:
         occurrence_pattern = frozenset({i for i, set_ in enumerate(sets) if item in set_})
         chunks_dict[occurrence_pattern].add(item)
     return dict(chunks_dict)
 
 
-def get_chunks_and_composition_array(sets):
+def get_chunks_and_composition_array(
+    sets: Sequence[set[Element]],
+) -> tuple[list[set[Element]], NDArray[np.int_]]:
     """
     Take
     - list of all chunks (each chunk is a set of items)
@@ -205,8 +222,8 @@ def get_chunks_and_composition_array(sets):
     """
     chunks_dict = break_into_chunks(sets)
     chunks_count = len(chunks_dict)
-    chunks = []
-    arr = np.zeros((len(sets), chunks_count), dtype=int)
+    chunks: list[set[Element]] = []
+    arr: NDArray[np.int_] = np.zeros((len(sets), chunks_count), dtype=int)
 
     for idx, (sets_indices, items) in enumerate(chunks_dict.items()):
         chunks.append(items)
@@ -215,7 +232,9 @@ def get_chunks_and_composition_array(sets):
     return chunks, arr
 
 
-def find_best_columns_permutation_bruteforce(arr, row_weights=None):
+def find_best_columns_permutation_bruteforce(
+    arr: NDArray[Any], row_weights: NDArray[Any] | None = None
+) -> list[int]:
     """
     Using exhaustive search, find permutation of columns of np.array arr that will provide minimum value of weighted sum
     of gaps counts in rows of arr. Will take unreasonably long time if arr has > 10 cols.
@@ -226,17 +245,19 @@ def find_best_columns_permutation_bruteforce(arr, row_weights=None):
     if arr.shape[1] > BRUTEFORCE_SIZE_HARD_LIMIT:
         raise ValueError('Bruteforce ordering method accepts max {} columns, got {} instead. It would take too long.'
                          .format(BRUTEFORCE_SIZE_HARD_LIMIT, arr.shape[1]))
-    best_permutation = None
-    best_total_gaps = HUGE_NUMBER
+    best_permutation: tuple[int, ...] | None = None
+    best_total_gaps: float | GapCount = HUGE_NUMBER
     for permutation in permutations(range(arr.shape[1])):
         total_gaps = get_total_gaps_in_rows(arr[:, permutation], row_weights=row_weights)
         if total_gaps < best_total_gaps:
             best_permutation = permutation
             best_total_gaps = total_gaps
-    return list(best_permutation)
+    return list(cast(tuple[int, ...], best_permutation))
 
 
-def columns_similarities_matrix(arr, row_weights=None):
+def columns_similarities_matrix(
+    arr: NDArray[Any], row_weights: NDArray[Any] | None = None
+) -> NDArray[Any]:
     """
     Let A and B be two 1D arrays with zeros and ones, of same shape, and row_weigths a non-negative array of same shape.
     Define weighted similarity of A and B w.r.t. row weights as the sum of elements of row_weights in positions where
@@ -254,10 +275,13 @@ def columns_similarities_matrix(arr, row_weights=None):
     if len(arr) != len(row_weights):
         raise ValueError('len(row_weights) must be equal to number of rows of arr')
 
-    return (arr.T * row_weights).dot(arr) + ((1 - arr).T * row_weights).dot(1 - arr)
+    return cast(
+        NDArray[Any],
+        (arr.T * row_weights).dot(arr) + ((1 - arr).T * row_weights).dot(1 - arr),
+    )
 
 
-def find_columns_permutation_greedily(similarities):
+def find_columns_permutation_greedily(similarities: NDArray[Any]) -> list[int]:
     """
     Given an array of columns similarities, use a greedy algorithm to try and find a permutation of columns that
     will lower the number of gaps in rows.
@@ -279,9 +303,11 @@ def find_columns_permutation_greedily(similarities):
     placed_flags = np.zeros(ncols, dtype=int)
 
     # find two most similar columns. Initialize two lists with tham.
-    first_col_index, second_col_index = np.unravel_index(similarities.argmax(), similarities.shape)
-    first_tail = [first_col_index]
-    second_tail = [second_col_index]
+    first_col_index, second_col_index = cast(
+        tuple[int, int], np.unravel_index(cast(Any, similarities).argmax(), similarities.shape)
+    )
+    first_tail: list[int] = [first_col_index]
+    second_tail: list[int] = [second_col_index]
     placed_flags[first_col_index] = 1
     placed_flags[second_col_index] = 1
 
@@ -290,8 +316,8 @@ def find_columns_permutation_greedily(similarities):
         # find column most similar to the last element of any of the two lists, append it to the corresponding list
         similarities_to_first = similarities[:, first_tail[-1]] - placed_flags * HUGE_NUMBER
         similarities_to_second = similarities[:, second_tail[-1]] - placed_flags * HUGE_NUMBER
-        first_argmax = similarities_to_first.argmax()
-        second_argmax = similarities_to_second.argmax()
+        first_argmax = cast(int, similarities_to_first.argmax())
+        second_argmax = cast(int, similarities_to_second.argmax())
         if similarities_to_first[first_argmax] >= similarities_to_second[second_argmax]:
             idx = first_argmax
             first_tail.append(idx)
@@ -307,8 +333,46 @@ def find_columns_permutation_greedily(similarities):
     return permutation
 
 
+def _improve_permutation_locally(
+    arr: NDArray[Any],
+    permutation: list[int],
+    row_weights: NDArray[Any] | None = None,
+) -> tuple[list[int], GapCount]:
+    """Improve a permutation by repeatedly relocating one column while that reduces the gaps."""
+    best_permutation = list(permutation)
+    best_gaps = get_total_gaps_in_rows(
+        arr[:, cast(Any, best_permutation)], row_weights=row_weights
+    )
+    ncols = len(best_permutation)
+
+    improved = True
+    while improved:
+        improved = False
+        for old_position in range(ncols):
+            column = best_permutation[old_position]
+            remaining = best_permutation[:old_position] + best_permutation[old_position + 1:]
+            for new_position in range(ncols):
+                if new_position == old_position:
+                    continue
+                candidate = remaining[:new_position] + [column] + remaining[new_position:]
+                candidate_gaps = get_total_gaps_in_rows(
+                    arr[:, cast(Any, candidate)], row_weights=row_weights
+                )
+                if candidate_gaps < best_gaps:
+                    best_permutation = candidate
+                    best_gaps = candidate_gaps
+                    improved = True
+                    break
+            if improved:
+                break
+
+    return best_permutation, best_gaps
+
+
 # todo rename to reflect what it does, not only how it does it
-def run_greedy_algorithm_on_composition_array(arr, row_weights=None):
+def run_greedy_algorithm_on_composition_array(
+    arr: NDArray[Any], row_weights: NDArray[Any] | None = None
+) -> list[int]:
     """
     Given a composition array, use a greedy algorithm to find a permutation of columns that will try to minimize the
     total weighted number of gaps in the rows of the array.
@@ -321,12 +385,16 @@ def run_greedy_algorithm_on_composition_array(arr, row_weights=None):
 
 
 # todo rename to reflect what it does, not only how it does it
-def run_randomized_greedy_algorithm(arr, row_weights=None, seeds=DEFAULT_SEEDS, noise_prob=DEFAULT_NOISE_PROB):
+def run_randomized_greedy_algorithm(
+    arr: NDArray[Any],
+    row_weights: NDArray[Any] | None = None,
+    seeds: int = DEFAULT_SEEDS,
+    noise_prob: float = DEFAULT_NOISE_PROB,
+) -> list[int]:
     """
     For a 2D np.array arr, find a permutation of columns that approximately minimizes the row-weighted number of gaps in
     the rows of the permuted array. An approximate randomized greedy algorithm is used.
-
-
+    The search is deterministic for a given array and parameters and does not change NumPy's global random state.
 
     :param arr: np.array
     :param seeds: number of different random perturbations to figh sticking in local minima.
@@ -338,17 +406,16 @@ def run_randomized_greedy_algorithm(arr, row_weights=None, seeds=DEFAULT_SEEDS, 
     # Compute similarities matrix
     similarities = columns_similarities_matrix(arr, row_weights=row_weights)
 
-    best_found_permutation = None
-    best_found_gaps_count = HUGE_NUMBER
+    best_found_permutation: list[int] | None = None
+    best_found_gaps_count: float | GapCount = HUGE_NUMBER
 
     for seed in range(seeds + 1):
         # Perturb similarities matrix if seed != 0
         if seed == 0:
             noise = np.zeros_like(similarities)
         else:
-            np.random.seed(seed)
-            noise = (np.random.uniform(0, 1, size=similarities.shape) < noise_prob).astype(int)
-            np.random.seed(datetime.datetime.now().microsecond)
+            random_state = np.random.RandomState(seed)
+            noise = (random_state.uniform(0, 1, size=similarities.shape) < noise_prob).astype(int)
 
         np.fill_diagonal(noise, 0)
         noisy_similarities = similarities + noise
@@ -356,18 +423,30 @@ def run_randomized_greedy_algorithm(arr, row_weights=None, seeds=DEFAULT_SEEDS, 
         permutation = find_columns_permutation_greedily(noisy_similarities)
 
         # Compute the target value for the found permutation, compare with current best.
-        gaps = get_total_gaps_in_rows(arr[:, permutation], row_weights=row_weights)
+        gaps = get_total_gaps_in_rows(arr[:, cast(Any, permutation)], row_weights=row_weights)
         if gaps < best_found_gaps_count:
             best_found_permutation = permutation
             best_found_gaps_count = gaps
 
-    return best_found_permutation
+    if best_found_permutation is not None and arr.shape[1] <= LOCAL_SEARCH_MAX_COLUMNS:
+        best_found_permutation, best_found_gaps_count = _improve_permutation_locally(
+            arr, best_found_permutation, row_weights=row_weights
+        )
+
+    return cast(list[int], best_found_permutation)
 
 
-def get_permutations(chunks, composition_array, chunks_ordering='minimize gaps', sets_ordering=None,
-                     reverse_chunks_order=True, reverse_sets_order=True,
-                     max_bruteforce_size=DEFAULT_MAX_BRUTEFORCE_SIZE,
-                     seeds=DEFAULT_SEEDS, noise_prob=DEFAULT_NOISE_PROB):
+def get_permutations(
+    chunks: Sequence[set[Element]],
+    composition_array: NDArray[Any],
+    chunks_ordering: ChunksOrdering = "minimize gaps",
+    sets_ordering: SetsOrdering = None,
+    reverse_chunks_order: bool = True,
+    reverse_sets_order: bool = True,
+    max_bruteforce_size: int = DEFAULT_MAX_BRUTEFORCE_SIZE,
+    seeds: int = DEFAULT_SEEDS,
+    noise_prob: float = DEFAULT_NOISE_PROB,
+) -> Permutations:
     """
     Given chunks and composition array, get permutations which will order the chunks and the sets according to specified
     ordering methods.
@@ -378,7 +457,7 @@ def get_permutations(chunks, composition_array, chunks_ordering='minimize gaps',
     chunk_sizes = [len(chunk) for chunk in chunks]
     set_sizes = composition_array.dot(np.array(chunk_sizes))
 
-    chunks_case = {
+    chunks_case: dict[str, Any] = {
         'sizes': chunk_sizes,
         'param': 'chunks_ordering',
         'array': composition_array,
@@ -392,7 +471,7 @@ def get_permutations(chunks, composition_array, chunks_ordering='minimize gaps',
         warnings.warn('Please use chunks_ordering="occurrence" (with double "r") instead of "occurence" (spelling fixed'
                       'in 0.3.0). The incorrect variant is still supported, but will be removed in a future version')
 
-    sets_case = {
+    sets_case: dict[str, Any] = {
         'sizes': set_sizes,
         'param': 'sets_ordering',
         'array': composition_array.T,
@@ -402,7 +481,8 @@ def get_permutations(chunks, composition_array, chunks_ordering='minimize gaps',
         'reverse': reverse_sets_order
     }
 
-    permutations_ = {}
+    permutations_: dict[str, Permutation] = {}
+    permutation: Permutation
 
     for case in chunks_case, sets_case:
         if case['ordering'] not in case['allowed_orderings']:
@@ -432,10 +512,12 @@ def get_permutations(chunks, composition_array, chunks_ordering='minimize gaps',
 
         permutations_[case['param']] = permutation
 
-    return permutations_
+    return cast(Permutations, permutations_)
 
 
-def _get_ordered_chunks_and_composition_array(sets, **kwargs):
+def _get_ordered_chunks_and_composition_array(
+    sets: Sequence[set[Element]], **kwargs: Any
+) -> tuple[list[set[Element]], NDArray[Any]]:
     """
     Wrapper for get_permutations, used only for testing
     :param sets: list of sets
@@ -447,7 +529,7 @@ def _get_ordered_chunks_and_composition_array(sets, **kwargs):
     permutations_ = get_permutations(chunks, composition_array, **kwargs)
 
     ordered_chunks = [chunks[i] for i in permutations_['chunks_ordering']]
-    ordered_composition_array = composition_array[:, permutations_['chunks_ordering']]
-    ordered_composition_array = ordered_composition_array[permutations_['sets_ordering'], :]
+    ordered_composition_array = composition_array[:, cast(Any, permutations_['chunks_ordering'])]
+    ordered_composition_array = ordered_composition_array[cast(Any, permutations_['sets_ordering']), :]
 
     return ordered_chunks, ordered_composition_array

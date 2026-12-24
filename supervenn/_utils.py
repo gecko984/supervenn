@@ -1,11 +1,12 @@
-from collections import defaultdict
 import doctest
 import sys
+from collections import defaultdict
+from typing import Any
 
 import pandas as pd
 
 
-def make_sets_from_chunk_sizes(sizes_df):
+def make_sets_from_chunk_sizes(sizes_df: pd.DataFrame) -> tuple[list[set[int]], list[Any]]:
     """
     Given a pandas.DataFrame with sizes of intersections, produces synthetic sets of integers that
     have exactly these intersection sizes.
@@ -56,7 +57,7 @@ def make_sets_from_chunk_sizes(sizes_df):
     [{1, 2, 3, 4, 5, 6}, {0, 6}, {0, 4, 5}]
     """
 
-    sets = defaultdict(set)
+    sets: defaultdict[Any, set[int]] = defaultdict(set)
 
     idx = 0
 
@@ -65,11 +66,7 @@ def make_sets_from_chunk_sizes(sizes_df):
         count = row.iloc[-1]
         items = range(idx, idx + count)
 
-        try:
-            row_iterator = flags.iteritems()  # deprecated since pandas 1.5
-        except AttributeError:
-            row_iterator = flags.items()
-        for col_name, bool_value in row_iterator:
+        for col_name, bool_value in flags.items():
             if bool_value:
                 sets[col_name].update(items)
         idx += count

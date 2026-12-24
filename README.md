@@ -1,5 +1,3 @@
-
-
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.4016732.svg)](https://doi.org/10.5281/zenodo.4016732)
 
 
@@ -11,7 +9,7 @@
 
 Note that despite its name, `supervenn` does not produce actual (Euler-)Venn diagrams.
 
-The easiest way to understand how supervenn diagrams work, is to compare some simple examples to their Euler-Venn
+The easiest way to understand how supervenn diagrams work is to compare some simple examples to their Euler-Venn
 counterparts. Top row is Euler-Venn diagrams made with [matplotlib-venn](https://github.com/konstantint/matplotlib-venn)
 package, bottom row is supervenn diagrams:
 
@@ -21,10 +19,10 @@ package, bottom row is supervenn diagrams:
 `pip install supervenn`
 
 ### Requirements
-Python 2.7 or 3.6+ with `numpy`, `matplotlib` and `pandas`.
+Python 3.11 or newer with `numpy`, `matplotlib` and `pandas`.
 
-### Basic usage 
-The main entry point is the eponymous `supervenn` function. It takes a list of python `set`s as its first and only
+### Basic usage
+The main entry point is the eponymous `supervenn` function. It takes a list of Python `set`s as its first and only
 required argument and returns a `SupervennPlot` object.
 ```python
 from supervenn import supervenn
@@ -33,16 +31,16 @@ supervenn(sets, side_plots=False)
 ```
 <img src="https://i.imgur.com/aAOP6dq.png" width=330>
 
-Each row represents a set, the order from bottom to top is the same as in the `sets` list. Overlapping parts correspond
-to set intersections.
+By default, each row represents a set, with the order from bottom to top the same as in the `sets` list. Overlapping
+parts correspond to set intersections.
 
 The numbers at the bottom show the sizes (cardinalities) of all intersections, which we will call **chunks**.
-The sizes of sets and their intersections (chunks) are up to proportion, but the order of elements is not preserved,
-e.g. the leftmost chunk of size 3 is `{6, 7, 8}`.
+By default, the sizes of sets and their intersections (chunks) are drawn proportionally, but the order of elements
+is not preserved, e.g. the leftmost chunk of size 3 is `{6, 7, 8}`.
 
-A combinatorial optimization algorithms is applied that rearranges the chunks (the columns of the
+A combinatorial optimization algorithm is applied that rearranges the chunks (the columns of the
 array plotted) to minimize the number of parts the sets are broken into. In the example above each set is in one piece
-( no gaps in rows at all), but it's not always possible, even for three sets:
+(no gaps in rows at all), but it's not always possible, even for three sets:
 
 ```python
 supervenn([{1, 2}, {2, 3}, {1, 3}], side_plots=False)
@@ -56,10 +54,10 @@ By default, additional *side plots* are also displayed:
 supervenn(sets)
 ```
 <img src="https://i.imgur.com/9IhLBcK.png" width=330>
-Here, the numbers on the right are the set sizes (cardinalities), and numbers on the top show how many sets does this
-intersection make part of. The grey bars represent the same numbers visually.
+Here, the numbers on the right are the set sizes (cardinalities), and the numbers on top show how many sets each
+intersection belongs to. The grey bars represent the same values visually.
 
-If you need only one of the two side plots, use `side_plots='top'` or `side_plots='right'`
+If you need only one of the two side plots, use `side_plots='top'` or `side_plots='right'`.
 
 ### Features (how to)
 
@@ -76,7 +74,7 @@ supervenn(sets, labels)
 Intersection sizes `sizes_df` should be a `pandas.DataFrame` with the following structure:
 
 - For `N` sets, it must have `N` boolean (or 0/1) columns and the last column must be integer, so `N+1` columns in total.
-- Each row represents a unique intersection (chunk) of the sets. The boolean value in column `set_x` indicate whether
+- Each row represents a unique intersection (chunk) of the sets. The boolean value in column `set_x` indicates whether
 this chunk lies within `set_x`. The integer value represents the size of the chunk.
 
 For example, consider the following dataframe
@@ -92,11 +90,11 @@ For example, consider the following dataframe
 It represents a configuration of three sets such that
 - [row 0] there is one element that lies in `set_2` and `set_3` but not in `set_1`,
 - [row 1] there are three elements that lie in `set_1` only and not in `set_2` or `set_3`,
-- etc two more rows.
+- the remaining two rows similarly.
 
-#### Add custom set annotations instead of `set_1`, `set_2` etc
-Use the `set_annotations` argument to pass a list of annotations. It should be in the same order as the sets. It is
-the second positional argument.
+#### Add custom set annotations instead of the default `set_0`, `set_1`, ...
+Use the `set_annotations` argument to pass one annotation per set, in the same order as the sets. It is the second
+positional argument.
 ```python
 sets = [{1, 2, 3, 4}, {3, 4, 5}, {1, 6, 7, 8}]
 labels = ['alice', 'bob', 'third party']
@@ -108,7 +106,7 @@ supervenn(sets, labels)
 Create a new figure and plot into it:
 ```python
 import matplotlib.pyplot as plt
-plt.figure(figsize=(16, 8))
+plt.figure(figsize=(16, 8), dpi=150)
 supervenn(sets)
 ```
 
@@ -123,9 +121,10 @@ supervenn(sets, ax=my_axis)
 ```
 
 #### Access the figure and axes objects of the plot
-Use `.figure` and `axes`  attributes of the object returned by `supervenn()`. The `axes` attribute is
-organized as a dict with descriptive strings for keys: `main`, `top_side_plot`, `right_side_plot`, `unused`. 
-If `side_plots=False`, the dict has only one key `main`.
+Use the `.figure` and `.axes` attributes of the object returned by `supervenn()`. The `axes` attribute is a dict
+with descriptive string keys. `main` is always present. With `side_plots=True` it also has `top_side_plot`,
+`right_side_plot`, and `unused`; with `'top'` or `'right'`, only the corresponding side-plot key is added.
+If `side_plots=False`, the dict has only `main`.
 
 #### Save the plot to an image file
 
@@ -144,7 +143,7 @@ gaps in each row;
 - `'random'`: randomly shuffle the columns.
 
 To reverse the order (e.g. you want smaller chunks to go first), pass `reverse_chunks_order=False` (by default
-it's `True`) 
+it's `True`).
 
 #### Reorder the sets (rows) instead of keeping the order as passed into function
 Use the `sets_ordering` argument. The following options are available:
@@ -157,7 +156,7 @@ algorithm is that now gaps are minimized in columns instead of rows, and they ar
 - `'random'`: randomly shuffle the rows.
 
 To reverse the order (e.g. you want smaller sets to go first), pass `reverse_sets_order=False` (by default
-it's `True`) 
+it's `True`).
 
 #### Inspect the chunks' contents
 `supervenn(sets, ...)` returns a `SupervennPlot` object, which has a `chunks` attribute.
@@ -173,7 +172,7 @@ If you have a good idea of a more convenient method of chunks lookup, let me kno
 implement it as well.
 
 #### Make the plot prettier if sets and/or chunks are very different in size
-Use the `widths_minmax_ratio` argument, with a value between 0.01 and 1. Consider the following example
+Use the `widths_minmax_ratio` argument, with a value from 0 to 1, inclusive. Consider the following example:
 ```python
 sets = [set(range(200)), set(range(201)), set(range(203)), set(range(206))]
 supervenn(sets, side_plots=False)
@@ -206,11 +205,12 @@ supervenn(sets, side_plots=False, min_width_for_annotation=100)
 
 - Pass `rotate_col_annotations=True` to print chunk sizes vertically.
 
-- There's also `col_annotations_ys_count` argument, but it is **deprecated** and will be removed in a future version.
+- There is also the `col_annotations_ys_count` argument, but it is **deprecated** and will be removed in a future
+  version.
 
 #### Change bars appearance in the main plot
-Use arguments `bar_height` (default `1`), `bar_alpha` (default `0.6`), `bar_align` (default `edge`)', `color_cycle` (
-default is current style's default palette). You can also use styles, for example:
+Use the `bar_height` (default `1`), `bar_alpha` (default `0.6`), `bar_align` (default `'edge'`), and `color_cycle`
+(default: the current style's palette) arguments. You can also use styles, for example:
 ```python
 import matplotlib.pyplot as plt
 with plt.style.context('bmh'):
@@ -220,7 +220,7 @@ with plt.style.context('bmh'):
 
 
 #### Change side plots size and color
-Use `side_plot_width` (in inches, default 1) and `side_plot_color` (default `'tab:gray'`) arguments.
+Use `side_plot_width` (in inches, default `1`) and `side_plot_color` (default `'gray'`) arguments.
 
 #### Change axes labels from `SETS`, `ITEMS` to something else
 Just use `plt.xlabel` and `plt.ylabel` as usual.
@@ -229,9 +229,10 @@ Just use `plt.xlabel` and `plt.ylabel` as usual.
 Other arguments can be found in the docstring to the function. 
 
 ### Algorithm used to minimize gaps
-If there are are no more than 8 chunks, the optimal permutation is found with exhaustive search (you can increase this
-limit up to 12 using the `max_bruteforce_size` argument). For greater chunk counts, a randomized quasi-greedy algorithm
-is applied. The description of the algorithm can be found in the docstring to `supervenn._algorithms` module.
+If there are no more than 8 chunks (or sets, when reordering rows), the optimal permutation is found with exhaustive
+search. You can change that limit, up to a maximum of 12, with the `max_bruteforce_size` argument. For larger inputs,
+a randomized quasi-greedy algorithm is used, followed by a local-improvement pass when the matrix has at most 20
+columns. A description of the algorithm can be found in the docstring to the `supervenn._algorithms` module.
 
 ### Less trivial examples: 
 
@@ -378,21 +379,37 @@ This approach is quite similar to supervenn. I'll let the reader decide which on
 _Thanks to Dr. Bilal Alsallakh for referring me to this work_
 
 #### [Linear Diagram Generator](https://www.cs.kent.ac.uk/people/staff/pjr/linear/index.html?abstractDescription=programming_languages+1%0D%0Aletters+programming_languages+2%0D%0Aprogramming_languages+animals+green_things+1%0D%0Ageographic_places+1%0D%0Aletters+3%0D%0Ahuman_names+3%0D%0Agreen_things+1%0D%0Aprogramming_languages+geographic_places+1%0D%0Aanimals+2%0D%0Aanimals+geographic_places+2%0D%0Aanimals+human_names+1%0D%0Aprogramming_languages+human_names+1%0D%0A&width=700&height=250&guides=lines)
-This tool has a similar concept, but only available as a Javascript web app with minimal functionality, and you have to
-compute all the intersection sizes yourself. Apparently there is also an columns rearrangement algorithm in place, but
+This tool has a similar concept, but is only available as a JavaScript web app with minimal functionality, and you have to
+compute all the intersection sizes yourself. Apparently there is also a column rearrangement algorithm in place, but
 the target function (number of gaps within sets) is higher than in the diagram made with supervenn.
 <img src="https://i.imgur.com/tZN8QAb.png" width=600>
 
 _Thanks to [u/aboutscientific](https://www.reddit.com/user/aboutscientific/) for the link._
 
+### Development and releases
+Development uses Python 3.11+ and [uv](https://docs.astral.sh/uv/):
+
+```console
+uv sync --locked
+uv run python -m unittest discover -s tests
+uv run mypy
+uv run ruff check .
+```
+
+The package includes inline type information with a `py.typed` marker. Release notes
+are recorded in [CHANGELOG.md](CHANGELOG.md), and publishing requires an entry for
+the current version. Releases are published manually from the GitHub Actions UI using
+PyPI Trusted Publishing; see [the release guide](docs/releasing.md) for the one-time
+setup and steps.
+
 ### Credits
 This package was created and is maintained by [Fedor Indukaev](https://www.linkedin.com/in/fedor-indukaev-4a52961b/). 
-You can contact me on Gmail and Telegram by the same username as on github.
+You can contact me on Gmail and Telegram by the same username as on GitHub.
 
 ### How can I help?
 - If you like supervenn, you can click the star at the top of the page and tell other people about this tool
-- If you have an idea or even an implementation of a algorithm for matrix columns rearrangement, I'll be happy to try
-it, as my current algorithm is quite primitive. (The problem in question is almost  the traveling salesman problem in
+- If you have an idea or even an implementation of an algorithm for matrix column rearrangement, I'll be happy to try
+it, as my current algorithm is quite primitive. (The problem in question is almost the traveling salesman problem in
 Hamming metric).
 - If you are a Python developer, you can help by reviewing the code in any way that is convenient to you.
 - If you found a bug or have a feature request, you can submit them via the 

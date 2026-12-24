@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.14.0"
+          enable-cache: true
+      - run: uv python install ${{ matrix.python-version }}
+      - run: uv sync --locked --python ${{ matrix.python-version }}
+      - name: Run tests
+        run: uv run --no-sync python -m unittest discover -s tests
+        env:
+          MPLBACKEND: Agg
+
+  quality:
+    name: Lint, type check, and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.14.0"
+          enable-cache: true
+      - run: uv python install 3.11
+      - run: uv sync --locked --python 3.11
+      - run: uv run --no-sync python scripts/check_changelog.py
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync mypy
+      - run: uv build
+      - run: uv run --no-sync twine check dist/*
