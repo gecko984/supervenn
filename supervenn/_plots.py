@@ -3,26 +3,52 @@
 Routines for plotting multiple sets.
 """
 
-from functools import partial
 import warnings
+from collections.abc import Callable, Iterable, Sequence
+from functools import partial
+from typing import Any, Generic, Literal, TypeAlias, TypedDict, Unpack, cast
 
-import numpy as np
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from numpy.typing import NDArray
 
 from supervenn._algorithms import (
+    DEFAULT_MAX_BRUTEFORCE_SIZE,
+    DEFAULT_NOISE_PROB,
+    DEFAULT_SEEDS,
+    ChunksOrdering,
+    Element,
+    SetsOrdering,
     break_into_chunks,
     get_chunks_and_composition_array,
     get_permutations,
-    DEFAULT_MAX_BRUTEFORCE_SIZE,
-    DEFAULT_SEEDS,
-    DEFAULT_NOISE_PROB)
-
+)
 
 DEFAULT_FONTSIZE = 12
 
+SidePlots: TypeAlias = bool | Literal["top", "right"]
+Widths: TypeAlias = Sequence[float] | NDArray[Any]
 
-class SupervennPlot(object):
+
+class _SupervennKwargs(TypedDict, total=False):
+    row_heights: Widths | None
+    row_annotations_y: float
+    col_annotations_area_height: float
+    col_annotations_ys_count: int
+    rotate_col_annotations: bool
+    color_by: Literal["row", "column"]
+    bar_height: float
+    bar_alpha: float
+    bar_align: Literal["edge", "center"]
+    color_cycle: Sequence[str] | None
+    alternating_background: bool
+    fontsize: float
+
+
+class SupervennPlot(Generic[Element]):
     """
     Attributes
     ----------
@@ -41,12 +67,17 @@ class SupervennPlot(object):
         get a chunk by the indices of its defining sets without them to a frozenset first
    """
 
-    def __init__(self, axes, figure, chunks_dict):
+    def __init__(
+        self,
+        axes: dict[str, Axes],
+        figure: Figure,
+        chunks_dict: dict[frozenset[int], set[Element]],
+    ) -> None:
         self.axes = axes
         self.figure = figure
         self.chunks = chunks_dict
 
-    def get_chunk(self, set_indices):
+    def get_chunk(self, set_indices: Iterable[int]) -> set[Element]:
         """
         Get the contents of a chunk defined by the sets indicated by sets_indices. Indices refer to the original sets
         order as it was passed to supervenn() function (any reordering of sets due to use of sets_ordering params is
@@ -61,7 +92,7 @@ class SupervennPlot(object):
         return self.chunks[frozenset(set_indices)]
 
 
-def get_alternated_ys(ys_count, low, high):
+def get_alternated_ys(ys_count: int, low: float, high: float) -> tuple[list[float], list[str]]:
     """
     A helper function generating y-positions for x-axis annotations, useful when some annotations positioned along the
     x axis are too crowded.
@@ -87,12 +118,26 @@ def get_alternated_ys(ys_count, low, high):
     return ys, vas
 
 
-def plot_binary_array(arr, ax=None, col_widths=None, row_heights=None, min_width_for_annotation=1,
-                      row_annotations=None, row_annotations_y=0.5,
-                      col_annotations=None, col_annotations_area_height=0.75, col_annotations_ys_count=1,
-                      rotate_col_annotations=False,
-                      color_by='row', bar_height=1, bar_alpha=0.6, bar_align='edge', color_cycle=None,
-                      alternating_background=True, fontsize=DEFAULT_FONTSIZE):
+def plot_binary_array(
+    arr: NDArray[Any],
+    ax: Axes | None = None,
+    col_widths: Widths | None = None,
+    row_heights: Widths | None = None,
+    min_width_for_annotation: float = 1,
+    row_annotations: Iterable[Any] | None = None,
+    row_annotations_y: float = 0.5,
+    col_annotations: Iterable[Any] | None = None,
+    col_annotations_area_height: float = 0.75,
+    col_annotations_ys_count: int = 1,
+    rotate_col_annotations: bool = False,
+    color_by: Literal["row", "column"] = "row",
+    bar_height: float = 1,
+    bar_alpha: float = 0.6,
+    bar_align: Literal["edge", "center"] = "edge",
+    color_cycle: Sequence[str] | None = None,
+    alternating_background: bool = True,
+    fontsize: float = DEFAULT_FONTSIZE,
+) -> None:
     """
     Visualize a binary array as a grid with variable sized columns and rows, where cells with 1 are filled using bars
     and cells with 0 are blank.
@@ -127,21 +172,21 @@ def plot_binary_array(arr, ax=None, col_widths=None, row_heights=None, min_width
     if len(col_widths) != arr.shape[1]:
         raise ValueError('len(col_widths) doesnt match number of columns of array')
 
-    allowed_argument_values = {
+    allowed_argument_values: dict[str, Sequence[object]] = {
         'bar_align': ['center', 'edge'],
         'color_by': ['row', 'column'],
         'col_annotations_ys_count': [1, 2, 3],
     }
 
-    for argument_name, allowed_argument_values in allowed_argument_values.items():
-        if locals()[argument_name] not in allowed_argument_values:
-            raise ValueError('Argument {} should be one of {}'.format(argument_name, allowed_argument_values))
+    for argument_name, allowed_values in allowed_argument_values.items():
+        if locals()[argument_name] not in allowed_values:
+            raise ValueError('Argument {} should be one of {}'.format(argument_name, allowed_values))
 
     if not 0 <= row_annotations_y <= 1:
         raise ValueError('row_annotations_y should be a number between 0 and 1')
 
     if color_cycle is None:
-        color_cycle = plt.rcParams['axes.prop_cycle'].by_key()['color']
+        color_cycle = cast(Sequence[str], plt.rcParams['axes.prop_cycle'].by_key()['color'])
 
     grid_xs = np.insert(np.cumsum(col_widths), 0, 0)[:-1]
     grid_ys = np.insert(np.cumsum(row_heights), 0, 0)[:-1]
@@ -196,8 +241,15 @@ def plot_binary_array(arr, ax=None, col_widths=None, row_heights=None, min_width
     plt.grid(True)
 
 
-def side_plot(values, widths, orient, fontsize=DEFAULT_FONTSIZE, min_width_for_annotation=1, rotate_annotations=False,
-              color='tab:gray'):
+def side_plot(
+    values: Widths,
+    widths: Widths,
+    orient: Literal["h", "horizontal", "v", "vertical"],
+    fontsize: float = DEFAULT_FONTSIZE,
+    min_width_for_annotation: float = 1,
+    rotate_annotations: bool = False,
+    color: str = "tab:gray",
+) -> None:
     """
     Barplot with multiple bars of variable width right next to each other, with an option to rotate the plot 90 degrees.
     :param values: the values to be plotted.
@@ -212,6 +264,8 @@ def side_plot(values, widths, orient, fontsize=DEFAULT_FONTSIZE, min_width_for_a
     bar_edges = np.insert(np.cumsum(widths), 0, 0)
     annotation_positions = [0.5 * (begin + end) for begin, end in zip(bar_edges[:-1], bar_edges[1:])]
     max_value = max(values)
+    ticks: Callable[..., Any]
+    lim: Callable[..., Any]
     if orient in ['h', 'horizontal']:
         horizontal = True
         plt.bar(x=bar_edges[:-1], height=values, width=widths, align='edge', alpha=0.5, color=color)
@@ -231,7 +285,7 @@ def side_plot(values, widths, orient, fontsize=DEFAULT_FONTSIZE, min_width_for_a
         x, y = 0.5 * max_value, annotation_position
         if horizontal:
             x, y = y, x
-        plt.annotate(value, xy=(x, y), ha='center', va='center',
+        plt.annotate(cast(str, value), xy=(x, y), ha='center', va='center',
                      rotation=rotate_annotations * 90, fontsize=fontsize)
 
     ticks(bar_edges, [])
@@ -239,7 +293,7 @@ def side_plot(values, widths, orient, fontsize=DEFAULT_FONTSIZE, min_width_for_a
     plt.grid(True)
 
 
-def get_widths_balancer(widths, minmax_ratio=0.02):
+def get_widths_balancer(widths: Widths, minmax_ratio: float = 0.02) -> Callable[[float], float]:
     """
     Given a list of positive numbers, find a linear function, such that when applied to the numbers, the maximum value
     remains the same, and the minimum value is minmax_ratio times the maximum value.
@@ -252,24 +306,30 @@ def get_widths_balancer(widths, minmax_ratio=0.02):
     max_width = max(widths)
     min_width = min(widths)
     if 1.0 * min_width / max_width >= minmax_ratio:
-        slope = 1
-        intercept = 0
+        slope: float = 1
+        intercept: float = 0
     else:
         slope = max_width * (1.0 - minmax_ratio) / (max_width - min_width)
         intercept = max_width * (max_width * minmax_ratio - min_width) / (max_width - min_width)
 
-    def balancer(width):
+    def balancer(width: float) -> float:
         return slope * width + intercept
 
     return balancer
 
 
-def remove_ticks(ax):
+def remove_ticks(ax: Axes) -> None:
     ax.set_xticks([])
     ax.set_yticks([])
 
 
-def setup_axes(side_plots, figsize=None, dpi=None, ax=None, side_plot_width=1.5):
+def setup_axes(
+    side_plots: SidePlots,
+    figsize: tuple[float, float] | None = None,
+    dpi: float | None = None,
+    ax: Axes | None = None,
+    side_plot_width: float = 1.5,
+) -> dict[str, Axes]:
     """
     Set up axes for plot and return them in a dictionary. The dictionary may include the following keys:
     - 'main': always present
@@ -288,6 +348,7 @@ def setup_axes(side_plots, figsize=None, dpi=None, ax=None, side_plot_width=1.5)
         raise ValueError('Incorrect value for side_plots: {}'.format(side_plots))
 
     # Define and optionally create the encasing axis for plot according to arguments
+    axes: dict[str, Axes]
     if ax is None:
         if figsize is not None or dpi is not None:
             plt.figure(figsize=figsize, dpi=dpi)
@@ -301,15 +362,17 @@ def setup_axes(side_plots, figsize=None, dpi=None, ax=None, side_plot_width=1.5)
 
     # if side plots are used, break encasing axis into four smaller axis using matplotlib magic and store them in a dict
     else:
-        bbox = supervenn_ax.get_window_extent().transformed(supervenn_ax.get_figure().dpi_scale_trans.inverted())
+        figure = cast(Figure, supervenn_ax.get_figure())
+        bbox = supervenn_ax.get_window_extent().transformed(figure.dpi_scale_trans.inverted())
         plot_width, plot_height = bbox.width, bbox.height
         width_ratios = [plot_width - side_plot_width, side_plot_width]
         height_ratios = [side_plot_width, plot_height - side_plot_width]
-        fig = supervenn_ax.get_figure()
-        get_gridspec = partial(gridspec.GridSpecFromSubplotSpec, subplot_spec=supervenn_ax.get_subplotspec(),
+        fig = figure
+        get_gridspec = partial(gridspec.GridSpecFromSubplotSpec,
+                               subplot_spec=cast(Any, supervenn_ax.get_subplotspec()),
                                hspace=0, wspace=0)
 
-        if side_plots == True:
+        if side_plots == True:  # noqa: E712
 
             gs = get_gridspec(2, 2, height_ratios=height_ratios, width_ratios=width_ratios)
 
@@ -343,12 +406,26 @@ def setup_axes(side_plots, figsize=None, dpi=None, ax=None, side_plot_width=1.5)
     return axes
 
 
-def supervenn(sets, set_annotations=None, figsize=None, side_plots=True,
-              chunks_ordering='minimize gaps', sets_ordering=None,
-              reverse_chunks_order=True, reverse_sets_order=True,
-              max_bruteforce_size=DEFAULT_MAX_BRUTEFORCE_SIZE, seeds=DEFAULT_SEEDS, noise_prob=DEFAULT_NOISE_PROB,
-              side_plot_width=1, min_width_for_annotation=1, widths_minmax_ratio=None, side_plot_color='gray',
-              dpi=None, ax=None, **kw):
+def supervenn(
+    sets: Sequence[set[Element]],
+    set_annotations: Sequence[Any] | None = None,
+    figsize: tuple[float, float] | None = None,
+    side_plots: SidePlots = True,
+    chunks_ordering: ChunksOrdering = "minimize gaps",
+    sets_ordering: SetsOrdering = None,
+    reverse_chunks_order: bool = True,
+    reverse_sets_order: bool = True,
+    max_bruteforce_size: int = DEFAULT_MAX_BRUTEFORCE_SIZE,
+    seeds: int = DEFAULT_SEEDS,
+    noise_prob: float = DEFAULT_NOISE_PROB,
+    side_plot_width: float = 1,
+    min_width_for_annotation: float = 1,
+    widths_minmax_ratio: float | None = None,
+    side_plot_color: str = "gray",
+    dpi: float | None = None,
+    ax: Axes | None = None,
+    **kw: Unpack[_SupervennKwargs],
+) -> SupervennPlot[Element]:
     """
     Plot a diagram visualizing relationship of multiple sets.
     :param sets: list of sets
@@ -430,13 +507,14 @@ def supervenn(sets, set_annotations=None, figsize=None, side_plots=True,
 
     # Apply permutations
     chunks = [chunks[i] for i in permutations_['chunks_ordering']]
-    composition_array = composition_array[:, permutations_['chunks_ordering']]
-    composition_array = composition_array[permutations_['sets_ordering'], :]
+    composition_array = composition_array[:, cast(Any, permutations_['chunks_ordering'])]
+    composition_array = composition_array[cast(Any, permutations_['sets_ordering']), :]
     set_annotations = [set_annotations[i] for i in permutations_['sets_ordering']]
 
     # Main plot
     chunk_sizes = [len(chunk) for chunk in chunks]
 
+    col_widths: Sequence[float]
     if widths_minmax_ratio is not None:
         widths_balancer = get_widths_balancer(chunk_sizes, widths_minmax_ratio)
         col_widths = [widths_balancer(chunk_size) for chunk_size in chunk_sizes]

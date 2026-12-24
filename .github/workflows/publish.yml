@@ -1,0 +1,69 @@
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: checks
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.14.0"
+          enable-cache: true
+      - run: uv python install 3.11
+      - run: uv sync --locked --python 3.11
+      - name: Refuse to republish an existing version
+        run: |
+          uv run --no-sync python - <<'PY'
+          import json
+          import tomllib
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+
+          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          try:
+              with urlopen("https://pypi.org/pypi/supervenn/json", timeout=30) as response:
+                  released_versions = set(json.load(response)["releases"])
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              released_versions = set()
+
+          if version in released_versions:
+              raise SystemExit(f"supervenn {version} is already published on PyPI")
+          print(f"Preparing supervenn {version} for publication")
+          PY
+      - run: uv build
+      - run: uv run --no-sync twine check dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

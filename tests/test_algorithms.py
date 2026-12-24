@@ -3,18 +3,18 @@
 Tests for _algorithms module.
 """
 import unittest
-import numpy as np
 from collections import Counter
 from itertools import product
 
+import numpy as np
 
 from supervenn._algorithms import (
-    get_total_gaps_in_rows,
-    get_chunks_and_composition_array,
     _get_ordered_chunks_and_composition_array,
     find_best_columns_permutation_bruteforce,
+    get_chunks_and_composition_array,
+    get_total_gaps_in_rows,
     run_greedy_algorithm_on_composition_array,
-    run_randomized_greedy_algorithm
+    run_randomized_greedy_algorithm,
 )
 
 

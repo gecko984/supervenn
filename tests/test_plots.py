@@ -1,6 +1,7 @@
+import unittest
+
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-import unittest
 
 from supervenn._plots import supervenn
 

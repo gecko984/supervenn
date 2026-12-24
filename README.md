@@ -21,7 +21,7 @@ package, bottom row is supervenn diagrams:
 `pip install supervenn`
 
 ### Requirements
-Python 2.7 or 3.6+ with `numpy`, `matplotlib` and `pandas`.
+Python 3.11 or newer with `numpy`, `matplotlib` and `pandas`.
 
 ### Basic usage 
 The main entry point is the eponymous `supervenn` function. It takes a list of python `set`s as its first and only
@@ -384,6 +384,20 @@ the target function (number of gaps within sets) is higher than in the diagram m
 <img src="https://i.imgur.com/tZN8QAb.png" width=600>
 
 _Thanks to [u/aboutscientific](https://www.reddit.com/user/aboutscientific/) for the link._
+
+### Development and releases
+Development uses Python 3.11+ and [uv](https://docs.astral.sh/uv/):
+
+```console
+uv sync --locked
+uv run python -m unittest discover -s tests
+uv run mypy
+uv run ruff check .
+```
+
+The package includes inline type information with a `py.typed` marker. Releases are
+published manually from the GitHub Actions UI using PyPI Trusted Publishing; see
+[the release guide](docs/releasing.md) for the one-time setup and steps.
 
 ### Credits
 This package was created and is maintained by [Fedor Indukaev](https://www.linkedin.com/in/fedor-indukaev-4a52961b/). 
