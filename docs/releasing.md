@@ -15,7 +15,8 @@ The version is the static value in `pyproject.toml`. This workflow does not deri
 from a tag, accept a version override, create a tag, or create a GitHub Release.
 It builds exactly the version committed to the selected branch. Before uploading,
 it runs the full CI workflow, lints, type-checks, validates the distributions with
-Twine, and refuses a version that is already present on PyPI.
+Twine, requires a matching section in [CHANGELOG.md](../CHANGELOG.md), and refuses a
+version that is already present on PyPI.
 
 ## One-time setup
 
@@ -37,10 +38,13 @@ No GitHub secrets are needed.
 
 ## Publishing a release
 
-1. Decide the new version and update only the `version` field in `pyproject.toml`.
-   Commit and merge that change on `master`. The manual publishing workflow never
-   changes the version. The first release after dropping the old Python support is
-   recommended to be `0.6.0`, because the supported-interpreter change is breaking.
+1. Decide the new version. Move the relevant `Unreleased` notes in
+   [CHANGELOG.md](../CHANGELOG.md) under a matching heading, for example
+   `## [0.6.0] - 2026-12-24`, and update the `version` field in `pyproject.toml`.
+   Commit and merge both changes on `master`. The manual publishing workflow never
+   changes the version or the changelog. The first release after dropping the old
+   Python support is recommended to be `0.6.0`, because the supported-interpreter
+   change is breaking.
 2. On GitHub, open **Actions → Publish to PyPI → Run workflow**, select the `master`
    branch, and start the run.
 3. Wait for the CI and build jobs to pass, then approve the `pypi` deployment in the
@@ -51,4 +55,6 @@ No GitHub secrets are needed.
 A dispatch from any branch other than `master` will run the checks but will not
 build or publish. A version already present on PyPI is rejected before the approval
 gate. To retry after a failed upload, fix the problem and use a new version; PyPI
-does not allow replacing an uploaded file.
+does not allow replacing an uploaded file. If `CHANGELOG.md` has no heading for the
+current version, the build job fails before the approval gate. PyPI shows the
+changelog through the project's Changelog link.

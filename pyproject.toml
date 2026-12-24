@@ -36,6 +36,7 @@ dependencies = [
 Homepage = "https://github.com/gecko984/supervenn"
 Repository = "https://github.com/gecko984/supervenn"
 Issues = "https://github.com/gecko984/supervenn/issues"
+Changelog = "https://github.com/gecko984/supervenn/blob/master/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
@@ -53,16 +54,18 @@ packages = ["supervenn"]
 include = [
     "/README.md",
     "/LICENSE",
+    "/CHANGELOG.md",
     "/pyproject.toml",
     "/supervenn",
     "/tests",
+    "/scripts",
     "/docs",
 ]
 
 [tool.mypy]
 strict = true
 python_version = "3.11"
-files = ["supervenn"]
+files = ["supervenn", "scripts"]
 
 [tool.ruff]
 target-version = "py311"

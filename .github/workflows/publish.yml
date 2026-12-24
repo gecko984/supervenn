@@ -22,6 +22,8 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --locked --python 3.11
+      - name: Require a changelog entry for the current version
+        run: uv run --no-sync python scripts/check_changelog.py
       - name: Refuse to republish an existing version
         run: |
           uv run --no-sync python - <<'PY'

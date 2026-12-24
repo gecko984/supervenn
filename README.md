@@ -396,9 +396,11 @@ uv run mypy
 uv run ruff check .
 ```
 
-The package includes inline type information with a `py.typed` marker. Releases are
-published manually from the GitHub Actions UI using PyPI Trusted Publishing; see
-[the release guide](docs/releasing.md) for the one-time setup and steps.
+The package includes inline type information with a `py.typed` marker. Release notes
+are recorded in [CHANGELOG.md](CHANGELOG.md), and publishing requires an entry for
+the current version. Releases are published manually from the GitHub Actions UI using
+PyPI Trusted Publishing; see [the release guide](docs/releasing.md) for the one-time
+setup and steps.
 
 ### Credits
 This package was created and is maintained by [Fedor Indukaev](https://www.linkedin.com/in/fedor-indukaev-4a52961b/). 

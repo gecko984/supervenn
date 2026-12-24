@@ -40,6 +40,7 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --locked --python 3.11
+      - run: uv run --no-sync python scripts/check_changelog.py
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync mypy
       - run: uv build
