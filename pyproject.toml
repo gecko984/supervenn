@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "supervenn"
-version = "0.5.0"
+version = "0.6.0"
 description = "supervenn is a tool for visualization of relations of many sets using matplotlib"
 readme = "README.md"
 requires-python = ">=3.11"
