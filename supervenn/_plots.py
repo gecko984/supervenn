@@ -22,6 +22,7 @@ from supervenn._algorithms import (
     ChunksOrdering,
     Element,
     SetsOrdering,
+    _warn_about_deprecated_ordering_arguments,
     break_into_chunks,
     get_chunks_and_composition_array,
     get_permutations,
@@ -449,8 +450,8 @@ def supervenn(
         chunks with bigger corresponding property go first if reverse_chunks_order=True, smaller go first if False.
     :param reverse_sets_order: True / False, works the same way as reverse_chunks_order
     :param max_bruteforce_size: maximal number of items for which bruteforce method is applied to find permutation
-    :param seeds: number of different random seeds for the randomized greedy algorithm to find permutation
-    :param noise_prob: probability of given element being equal to 1 in the noise array for randomized greedy algorithm
+    :param seeds: deprecated and ignored; the "minimize gaps" ordering is now deterministic
+    :param noise_prob: deprecated and ignored; the "minimize gaps" ordering is now deterministic
     :param side_plot_width: width of side plots in inches (default 1.5)
     :param side_plot_color: color of bars in side plots, default 'gray'
     :param dpi: figure DPI
@@ -493,6 +494,9 @@ def supervenn(
 
     chunks, composition_array = get_chunks_and_composition_array(sets)
 
+    if chunks_ordering == "minimize gaps" or sets_ordering == "minimize gaps":
+        _warn_about_deprecated_ordering_arguments(seeds, noise_prob, stacklevel=2)
+
     # Find permutations of rows and columns
     permutations_ = get_permutations(
         chunks,
@@ -501,9 +505,7 @@ def supervenn(
         sets_ordering=sets_ordering,
         reverse_chunks_order=reverse_chunks_order,
         reverse_sets_order=reverse_sets_order,
-        max_bruteforce_size=max_bruteforce_size,
-        seeds=seeds,
-        noise_prob=noise_prob)
+        max_bruteforce_size=max_bruteforce_size)
 
     # Apply permutations
     chunks = [chunks[i] for i in permutations_['chunks_ordering']]

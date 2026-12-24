@@ -80,10 +80,10 @@
     S2  0    1    1    1    1    0    0
     S3  0    0    0    1    1    1    1
 
-    When there are few chunks (say, no more than 8) the optimal permutations is easily found in a bruteforce manner by
-    checking all the possible permutations. But for a greater number of chunks this would take too long. So instead an
-    approximate greedy algorithm with randomization is used. It is implemented in the run_randomized_greedy_algorithm()
-    function. The algorithm will be described below.
+    When there are few chunks (say, no more than 8) the optimal permutation is easily found in a bruteforce manner by
+    checking all the possible permutations. But for a greater number of chunks this would take too long.
+    So an approximate iterated local search is used instead. It is implemented in the
+    find_best_columns_permutation_ils() function and described below.
 
     REORDERING THE ROWS / SETS
 
@@ -94,14 +94,21 @@
 
     This is done by running the same algorithm on the transposed array. But there is an important distinction here: the
     chunks are of different size, and it makes more sense to minimize total gap width, instead of just gap count.
-    To allow that, the run_randomized_greedy_algorithm() function accepts an additional argument named :row_weights:,
-    and minimizes gap counts weighted with these coefficients. In other words, the minimization target becomes
+    To allow that, the optimization functions accept an additional argument named :row_weights:, and minimize gap
+    counts weighted with these coefficients. In other words, the minimization target becomes
     sum_i(gaps_count_in_row[i] * row_weights[i]) instead of just sum_i(gaps_count_in_row[i]).
 
     DESCRIPTION OF THE ALGORITHM
 
-    Recall that our goal is to a find a permutation of columns of a matrix of zeros and ones, so that the row-weighted
+    Recall that our goal is to find a permutation of columns of a matrix of zeros and ones so that the row-weighted
     sum of gaps counts in rows is as low as possible.
+
+    Up to a permutation-independent constant, this objective equals the total weight of adjacent pairs of columns that
+    both contain a 1 in the same row. With C = A.T @ diag(row_weights) @ A,
+
+        gaps(permutation) = constant - sum_j C[permutation[j], permutation[j+1]],
+
+    and all local-search move deltas are computed using C. This is implemented in the supervenn._local_search module.
 
     Define similarity of two columns as the sum of row weights for rows where the values are equal in the two columns.
     Precompute matrix of similarities of all columns (if arr has N columns, this matrix has shape N x N)
@@ -114,11 +121,15 @@
     Finally, one of the lists is reversed and the other is concatenated to it on the right, which gives the resulting
     permutation. This concludes the greedy algorithm.
 
-    To mitigate the greediness, the similarity matrix is perturbed by means of adding a random matrix R with
-    elements {0, noise_value} with a fixed  probability of non-zero, and the whole greedy procedure is repeated.
-    This is done with :seeds: different random matrices, and so :seeds: + 1 permutations are obtained (including the one
-    produced from the unperturbed similarities matrix). The permutation that yields the smallest value
-    of count_runs_of_ones_in_rows(arr[:, permutation]) is returned.
+    The search starts from the ordering produced by the unperturbed greedy algorithm described above. That ordering
+    is improved by variable-neighbourhood descent, which repeatedly applies the best improving move among these three
+    neighbourhoods: reversal of a contiguous segment (2-opt), relocation of one column and swap of two columns.
+    Then iterated local search runs 50 iterations: the current best ordering is perturbed with a double-bridge kick,
+    the perturbed ordering is improved by the same descent, and it replaces the best ordering only if the objective
+    improves. Random choices come from a private generator with a fixed seed, so the result is deterministic.
+
+    The older randomized greedy algorithm, which samples many perturbed versions of the greedy ordering, is still
+    available as run_randomized_greedy_algorithm() but is no longer used by the "minimize gaps" ordering.
 """
 import warnings
 from collections import defaultdict
@@ -128,6 +139,8 @@ from typing import Any, Literal, TypeAlias, TypedDict, TypeVar, cast
 
 import numpy as np
 from numpy.typing import NDArray
+
+from supervenn._local_search import cooccurrence_matrix, iterated_local_search
 
 Element = TypeVar("Element", bound=Hashable)
 ChunksOrdering: TypeAlias = Literal["size", "occurrence", "random", "minimize gaps", "occurence"]
@@ -148,6 +161,8 @@ DEFAULT_SEEDS = 10000
 DEFAULT_NOISE_PROB = 0.0075
 DEFAULT_MAX_NOISE = 1.1
 LOCAL_SEARCH_MAX_COLUMNS = 20
+DEFAULT_ILS_ITERATIONS = 50
+DEFAULT_ILS_SEED = 12345
 
 
 def get_total_gaps_in_rows(arr: NDArray[Any], row_weights: NDArray[Any] | None = None) -> GapCount:
@@ -436,6 +451,47 @@ def run_randomized_greedy_algorithm(
     return cast(list[int], best_found_permutation)
 
 
+def find_best_columns_permutation_ils(
+    arr: NDArray[Any],
+    row_weights: NDArray[Any] | None = None,
+    iterations: int = DEFAULT_ILS_ITERATIONS,
+    seed: int = DEFAULT_ILS_SEED,
+) -> list[int]:
+    """
+    Find a permutation of columns minimizing the weighted number of gaps with iterated local search.
+
+    The search starts from the unperturbed greedy ordering, improves it with variable-neighbourhood descent
+    (segment reversal, relocation and swap moves), and then runs :iterations: double-bridge perturbations of the
+    current best ordering. The search is deterministic for a given array, row weights, iterations and seed, and
+    does not change NumPy's global random state.
+
+    :param arr: 2D numpy.array; all that matters is which elements are zero and which are not.
+    :param row_weights: 1D numpy array with len equal to len(arr). Provides weights for each row.
+    :param iterations: number of iterated-local-search perturbations.
+    :param seed: seed used for the private random generator which drives the perturbations.
+    :return: permutation as a list of column indices.
+    """
+    binary = (np.asarray(arr) != 0).astype(np.int64)
+    initial_permutation = run_greedy_algorithm_on_composition_array(binary, row_weights=row_weights)
+    edge_matrix = cooccurrence_matrix(binary, row_weights)
+    return cast(
+        list[int],
+        iterated_local_search(
+            edge_matrix, initial_permutation, iterations=iterations, seed=seed
+        ).tolist(),
+    )
+
+
+def _warn_about_deprecated_ordering_arguments(seeds: int, noise_prob: float, stacklevel: int) -> None:
+    if seeds != DEFAULT_SEEDS or noise_prob != DEFAULT_NOISE_PROB:
+        warnings.warn(
+            "seeds and noise_prob are deprecated and no longer affect 'minimize gaps' ordering; "
+            "it now uses a deterministic iterated local search.",
+            DeprecationWarning,
+            stacklevel=stacklevel,
+        )
+
+
 def get_permutations(
     chunks: Sequence[set[Element]],
     composition_array: NDArray[Any],
@@ -451,9 +507,13 @@ def get_permutations(
     Given chunks and composition array, get permutations which will order the chunks and the sets according to specified
     ordering methods.
     :param chunks, composition_array: as returned by get_chunks_and_composition_array
+    :param seeds, noise_prob: deprecated and ignored; the "minimize gaps" ordering is now deterministic.
     For explanation of other params, see docstring to supervenn()
     :return: a dict of the form {'chunks_ordering': [3, 2, 5, 4, 1, 6, 0], 'sets_ordering': [2, 0, 1, 3]}
     """
+    if chunks_ordering == 'minimize gaps' or sets_ordering == 'minimize gaps':
+        _warn_about_deprecated_ordering_arguments(seeds, noise_prob, stacklevel=2)
+
     chunk_sizes = [len(chunk) for chunk in chunks]
     set_sizes = composition_array.dot(np.array(chunk_sizes))
 
@@ -502,8 +562,7 @@ def get_permutations(
             if len(case['sizes']) <= min(max_bruteforce_size, BRUTEFORCE_SIZE_HARD_LIMIT):
                 permutation = find_best_columns_permutation_bruteforce(case['array'], row_weights=case['row_weights'])
             else:
-                permutation = run_randomized_greedy_algorithm(case['array'], seeds=seeds, noise_prob=noise_prob,
-                                                              row_weights=case['row_weights'])
+                permutation = find_best_columns_permutation_ils(case['array'], row_weights=case['row_weights'])
         else:
             raise ValueError(case['ordering'])
 

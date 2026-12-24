@@ -231,8 +231,11 @@ Other arguments can be found in the docstring to the function.
 ### Algorithm used to minimize gaps
 If there are no more than 8 chunks (or sets, when reordering rows), the optimal permutation is found with exhaustive
 search. You can change that limit, up to a maximum of 12, with the `max_bruteforce_size` argument. For larger inputs,
-a randomized quasi-greedy algorithm is used, followed by a local-improvement pass when the matrix has at most 20
-columns. A description of the algorithm can be found in the docstring to the `supervenn._algorithms` module.
+an iterated local search is used. It starts from a greedy ordering and improves it with segment-reversal, relocation
+and swap moves, then repeats 50 rounds of a double-bridge perturbation followed by the same local improvement. The
+search is deterministic. A description of the algorithm can be found in the docstring to the
+`supervenn._algorithms` module. The `seeds` and `noise_prob` arguments no longer affect this ordering and are
+deprecated.
 
 ### Less trivial examples: 
 
