@@ -253,27 +253,47 @@ TestRunRandomizedGreedyAlgorithm = make_test_for_algorithm(run_randomized_greedy
 class TestRandomizedAlgorithmQuality(unittest.TestCase):
 
     def test_quality(self):
-        for _ in range(100):
-            one_prob = np.random.uniform(0.1, 0.9)
-            nrows = np.random.randint(1, 30)
-            ncols = np.random.randint(1, 8)
-            arr = np.random.uniform(0, 1, size=(nrows, ncols)) < one_prob
-            permutation = run_randomized_greedy_algorithm(arr)
-            target = get_total_gaps_in_rows(arr[:, permutation])
-            best_permutation = find_best_columns_permutation_bruteforce(arr)
-            best_target = get_total_gaps_in_rows(arr[:, best_permutation])
-            self.assertLessEqual((target - best_target), 0.3 * best_target + 1)
+        rng = np.random.default_rng(0)
+        for case in range(100):
+            with self.subTest(case=case):
+                one_prob = rng.uniform(0.1, 0.9)
+                nrows = int(rng.integers(1, 30))
+                ncols = int(rng.integers(1, 8))
+                arr = rng.uniform(0, 1, size=(nrows, ncols)) < one_prob
+                permutation = run_randomized_greedy_algorithm(arr)
+                target = get_total_gaps_in_rows(arr[:, permutation])
+                best_permutation = find_best_columns_permutation_bruteforce(arr)
+                best_target = get_total_gaps_in_rows(arr[:, best_permutation])
+                self.assertLessEqual((target - best_target), 0.3 * best_target + 1)
 
 
 class TestRandomizedAlgorithmReproducible(unittest.TestCase):
 
     def test_reproducible(self):
-        arr = np.random.uniform(0, 1, size=(20, 20)) < 0.5
+        rng = np.random.default_rng(1)
+        arr = rng.uniform(0, 1, size=(20, 20)) < 0.5
         representations_set = set()
         for _ in range(10):
             permutation = run_randomized_greedy_algorithm(arr)
             representations_set.add(str(permutation))
         self.assertEqual(len(representations_set), 1)
+
+
+class TestRandomizedAlgorithmPreservesGlobalRandomState(unittest.TestCase):
+
+    def test_does_not_change_global_random_state(self):
+        rng = np.random.default_rng(123)
+        arr = rng.uniform(0, 1, size=(20, 20)) < 0.5
+        original_state = np.random.get_state()
+        try:
+            np.random.seed(123)
+            expected = np.random.random(5)
+            np.random.seed(123)
+            run_randomized_greedy_algorithm(arr, seeds=10)
+            actual = np.random.random(5)
+        finally:
+            np.random.set_state(original_state)
+        self.assertTrue(np.array_equal(actual, expected))
 
 
 class TestGetOrderedChunksAndCompositionArray(unittest.TestCase):

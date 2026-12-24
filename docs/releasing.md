@@ -52,10 +52,3 @@ A dispatch from any branch other than `master` will run the checks but will not
 build or publish. A version already present on PyPI is rejected before the approval
 gate. To retry after a failed upload, fix the problem and use a new version; PyPI
 does not allow replacing an uploaded file.
-
-## Known intermittent test failure
-
-`tests/test_algorithms.py::TestRandomizedAlgorithmQuality.test_quality` already
-fails intermittently on unmodified code ([issue #2](https://github.com/gecko984/supervenn/issues/2)).
-The checks deliberately do not skip or retry it: confirm the failure is that test,
-then rerun the failed job. Publishing remains blocked until the checks pass.

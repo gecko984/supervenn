@@ -120,7 +120,6 @@
     produced from the unperturbed similarities matrix). The permutation that yields the smallest value
     of count_runs_of_ones_in_rows(arr[:, permutation]) is returned.
 """
-import datetime
 import warnings
 from collections import defaultdict
 from collections.abc import Hashable, Sequence
@@ -148,6 +147,7 @@ BRUTEFORCE_SIZE_HARD_LIMIT = 12
 DEFAULT_SEEDS = 10000
 DEFAULT_NOISE_PROB = 0.0075
 DEFAULT_MAX_NOISE = 1.1
+LOCAL_SEARCH_MAX_COLUMNS = 20
 
 
 def get_total_gaps_in_rows(arr: NDArray[Any], row_weights: NDArray[Any] | None = None) -> GapCount:
@@ -333,6 +333,42 @@ def find_columns_permutation_greedily(similarities: NDArray[Any]) -> list[int]:
     return permutation
 
 
+def _improve_permutation_locally(
+    arr: NDArray[Any],
+    permutation: list[int],
+    row_weights: NDArray[Any] | None = None,
+) -> tuple[list[int], GapCount]:
+    """Improve a permutation by repeatedly relocating one column while that reduces the gaps."""
+    best_permutation = list(permutation)
+    best_gaps = get_total_gaps_in_rows(
+        arr[:, cast(Any, best_permutation)], row_weights=row_weights
+    )
+    ncols = len(best_permutation)
+
+    improved = True
+    while improved:
+        improved = False
+        for old_position in range(ncols):
+            column = best_permutation[old_position]
+            remaining = best_permutation[:old_position] + best_permutation[old_position + 1:]
+            for new_position in range(ncols):
+                if new_position == old_position:
+                    continue
+                candidate = remaining[:new_position] + [column] + remaining[new_position:]
+                candidate_gaps = get_total_gaps_in_rows(
+                    arr[:, cast(Any, candidate)], row_weights=row_weights
+                )
+                if candidate_gaps < best_gaps:
+                    best_permutation = candidate
+                    best_gaps = candidate_gaps
+                    improved = True
+                    break
+            if improved:
+                break
+
+    return best_permutation, best_gaps
+
+
 # todo rename to reflect what it does, not only how it does it
 def run_greedy_algorithm_on_composition_array(
     arr: NDArray[Any], row_weights: NDArray[Any] | None = None
@@ -358,8 +394,7 @@ def run_randomized_greedy_algorithm(
     """
     For a 2D np.array arr, find a permutation of columns that approximately minimizes the row-weighted number of gaps in
     the rows of the permuted array. An approximate randomized greedy algorithm is used.
-
-
+    The search is deterministic for a given array and parameters and does not change NumPy's global random state.
 
     :param arr: np.array
     :param seeds: number of different random perturbations to figh sticking in local minima.
@@ -379,9 +414,8 @@ def run_randomized_greedy_algorithm(
         if seed == 0:
             noise = np.zeros_like(similarities)
         else:
-            np.random.seed(seed)
-            noise = (np.random.uniform(0, 1, size=similarities.shape) < noise_prob).astype(int)
-            np.random.seed(datetime.datetime.now().microsecond)
+            random_state = np.random.RandomState(seed)
+            noise = (random_state.uniform(0, 1, size=similarities.shape) < noise_prob).astype(int)
 
         np.fill_diagonal(noise, 0)
         noisy_similarities = similarities + noise
@@ -393,6 +427,11 @@ def run_randomized_greedy_algorithm(
         if gaps < best_found_gaps_count:
             best_found_permutation = permutation
             best_found_gaps_count = gaps
+
+    if best_found_permutation is not None and arr.shape[1] <= LOCAL_SEARCH_MAX_COLUMNS:
+        best_found_permutation, best_found_gaps_count = _improve_permutation_locally(
+            arr, best_found_permutation, row_weights=row_weights
+        )
 
     return cast(list[int], best_found_permutation)
 
